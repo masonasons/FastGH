@@ -4,9 +4,11 @@
 
 #include <wx/clipbrd.h>
 #include <wx/dirdlg.h>
+#include <wx/eventfilter.h>
 #include <wx/filedlg.h>
 #include <wx/filename.h>
 #include <wx/textdlg.h>
+#include <wx/time.h>
 #include <wx/utils.h>
 #ifdef __WXOSX__
 #include <wx/osx/private.h>
@@ -135,6 +137,77 @@ void SetListItems(wxListBox* list, const std::vector<wxString>& items) {
     list->Set(array);
     if (items.empty()) return;
     list->SetSelection(selection != wxNOT_FOUND && selection < static_cast<int>(items.size()) ? selection : 0);
+}
+
+namespace {
+
+// Sees every typed character before the focused control does, and takes the
+// printable ones meant for a list box.
+class ListTypeAhead : public wxEventFilter {
+public:
+    int FilterEvent(wxEvent& event) override {
+        if (event.GetEventType() != wxEVT_CHAR) return Event_Skip;
+        auto* list = wxDynamicCast(event.GetEventObject(), wxListBox);
+        if (!list || list->GetCount() == 0) return Event_Skip;
+        auto& key = static_cast<wxKeyEvent&>(event);
+        // Shortcuts stay shortcuts; Ctrl+Alt is AltGr, which types characters.
+        int mods = key.GetModifiers() & ~wxMOD_SHIFT;
+        if (mods != wxMOD_NONE && mods != (wxMOD_CONTROL | wxMOD_ALT)) return Event_Skip;
+        wxChar c = key.GetUnicodeKey();
+        if (c == WXK_NONE || c < ' ' || c == WXK_DELETE) return Event_Skip;
+
+        wxLongLong now = wxGetUTCTimeMillis();
+        bool fresh = list != m_list || now - m_last > kTimeoutMs;
+        m_list = list;
+        m_last = now;
+        // Space starts nothing (a check list box toggles with it); within a word it is typed.
+        if (fresh && c == ' ') {
+            m_typed.clear();
+            return Event_Skip;
+        }
+        m_typed = fresh ? wxString(c) : m_typed + c;
+
+        // One letter, or the same one again and again, moves on to the next item
+        // with that letter; more letters stay on the current item while it still matches.
+        wxString prefix = m_typed.Lower();
+        wxUniChar first = prefix[0];
+        bool cycle = prefix.find_first_not_of(first) == wxString::npos;
+        if (cycle) prefix = wxString(first);
+        int count = static_cast<int>(list->GetCount());
+        int selected = list->GetSelection();
+        int start = selected == wxNOT_FOUND ? 0 : (selected + (cycle ? 1 : 0)) % count;
+        for (int step = 0; step < count; step++) {
+            int i = (start + step) % count;
+            if (!list->GetString(i).Lower().StartsWith(prefix)) continue;
+            if (i != selected) Select(list, i);
+            break;
+        }
+        return Event_Processed;  // no match: stay put rather than let the list jump by first letter
+    }
+
+private:
+    static constexpr long kTimeoutMs = 1000;
+
+    static void Select(wxListBox* list, int i) {
+        list->SetSelection(i);
+        // SetSelection is silent; the dialogs follow the selection through this event.
+        wxCommandEvent changed(wxEVT_LISTBOX, list->GetId());
+        changed.SetEventObject(list);
+        changed.SetInt(i);
+        changed.SetString(list->GetString(i));
+        list->ProcessWindowEvent(changed);
+    }
+
+    const wxListBox* m_list = nullptr;  // compared, never used: it may be gone
+    wxLongLong m_last = 0;
+    wxString m_typed;
+};
+
+}  // namespace
+
+void InstallListTypeAhead() {
+    // Never deleted: a filter still in the chain at exit asserts when destroyed.
+    wxEvtHandler::AddFilter(new ListTypeAhead());
 }
 
 // --- ActionBar ---

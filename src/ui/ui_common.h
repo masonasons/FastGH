@@ -96,6 +96,11 @@ inline int Selected(const wxListBox* list) {
     int i = list->GetSelection();
     return i == wxNOT_FOUND ? -1 : i;
 }
+// Gives every list box type-ahead: typing "fas" quickly goes to the first item
+// starting with "fas", and one letter pressed again cycles through those starting
+// with it. Native list boxes only match a first letter, and wxWidgets has no style
+// for more. Call once at startup.
+void InstallListTypeAhead();
 
 // --- Actions: a few buttons, the rest under "More" ---
 //

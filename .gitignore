@@ -1,5 +1,6 @@
 # Build output (CMake; wxWidgets is fetched and built in build/_deps)
 build/
+build-*/
 out/
 dist/
 dmg/
