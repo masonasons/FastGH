@@ -316,8 +316,9 @@ private:
         });
     }
 
-    // Opens a folder, remembering where we were for Back.
-    void NavigateTo(const std::string& path, const std::string& select = "") {
+    // Opens a folder, remembering where we were for Back. The paths are copies:
+    // callers pass an item's own, and loading clears the items.
+    void NavigateTo(std::string path, std::string select = "") {
         if (path == m_path && !m_items.empty()) return;
         m_history.push_back(m_path);
         Load(path, select);
@@ -366,8 +367,9 @@ private:
     }
 
     // Shows the folder `path` (from the cache when we have it), selecting the
-    // entry whose path is `select`.
-    void Load(const std::string& path, const std::string& select) {
+    // entry whose path is `select`. Both by value: they may be an item's own path
+    // (Activate) or m_path, and this clears the items and sets m_path.
+    void Load(std::string path, std::string select) {
         m_path = path;
         m_location->ChangeValue(U8("/" + path));
         std::string key = ContentCache::Key(m_ref, path);

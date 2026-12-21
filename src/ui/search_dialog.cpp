@@ -195,8 +195,10 @@ public:
 
         m_repoList = new wxListBox(p, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, nullptr, wxLB_SINGLE);
         AddLabeled("&Repositories:", m_repoList, 1);
-        m_repos = new PagedList<Repository>(m_repoList, "public repositories",
-                                            [](const Repository& r) { return U8(r.FormatSingleLine()); });
+        // All the user's own, so by their names alone, as on the Your Repositories tab.
+        m_repos = new PagedList<Repository>(m_repoList, "public repositories", [username](const Repository& r) {
+            return U8(r.FormatSingleLine(username));
+        });
 
         // The repository actions come first so Enter views the selected repository;
         // the profile's own actions follow.
