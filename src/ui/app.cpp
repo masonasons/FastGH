@@ -42,6 +42,9 @@ bool FastGHApp::OnInit() {
     delete wxLog::SetActiveTarget(new SilentLog());
     SetAppName(APP_NAME);
     InstallListTypeAhead();
+#ifdef __WXOSX__
+    InstallListNavigationKeys();
+#endif
 
 #ifdef __WXGTK__
     // Starting FastGH again brings back the running one's window (which may be

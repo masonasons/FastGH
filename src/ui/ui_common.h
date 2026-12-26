@@ -57,6 +57,9 @@ void RunOnUiThread(std::function<void()> fn);
 wxWindow* GetActiveOwner();
 // The main window's status bar text (any thread).
 void SetStatus(const wxString& text);
+// The same, and spoken by the screen reader where FastGH can do that (macOS, Linux):
+// for the outcome of something the reader just did that shows nowhere else.
+void SayStatus(const wxString& text);
 
 // --- Messages ---
 void ShowError(wxWindow* parent, const wxString& message, const wxString& title = "Error");
@@ -88,9 +91,9 @@ inline bool IsEnterKey(const wxKeyEvent& e) {
 }
 
 // --- Lists ---
-// Replaces a list box's items in one go, keeping the selection (by index) when
-// it is still in range, else selecting the first item.
-void SetListItems(wxListBox* list, const std::vector<wxString>& items);
+// Replaces a list box's items in one go, selecting `select` when given; otherwise
+// keeping the selection (by index) when it is still in range, else the first item.
+void SetListItems(wxListBox* list, const std::vector<wxString>& items, int select = wxNOT_FOUND);
 // The selected index, or -1.
 inline int Selected(const wxListBox* list) {
     int i = list->GetSelection();
@@ -101,6 +104,12 @@ inline int Selected(const wxListBox* list) {
 // with it. Native list boxes only match a first letter, and wxWidgets has no style
 // for more. Call once at startup.
 void InstallListTypeAhead();
+#ifdef __WXOSX__
+// Home, End, Page Up, Page Down, Cmd+Up and Cmd+Down move the selection in every list
+// box, as they do on Windows and Linux; a Mac list only scrolls with them (or ignores
+// them), leaving VoiceOver where it was. Call once at startup.
+void InstallListNavigationKeys();
+#endif
 
 // --- Actions: a few buttons, the rest under "More" ---
 //

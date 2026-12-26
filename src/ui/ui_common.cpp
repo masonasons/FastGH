@@ -45,6 +45,11 @@ void SetStatus(const wxString& text) {
     else RunOnUiThread(apply);
 }
 
+void SayStatus(const wxString& text) {
+    SetStatus(text);
+    platform::Announce(ToU8(text));
+}
+
 // --- Messages ---
 
 void ShowError(wxWindow* parent, const wxString& message, const wxString& title) {
@@ -123,23 +128,38 @@ void RevealInFileManager(const wxString& path) {
 
 // --- Lists ---
 
-void SetListItems(wxListBox* list, const std::vector<wxString>& items) {
+void SetListItems(wxListBox* list, const std::vector<wxString>& items, int select) {
+    int count = static_cast<int>(items.size());
+    if (select >= count) select = wxNOT_FOUND;
     // An unchanged refresh must not touch the list: screen readers would re-read it.
     if (list->GetCount() == items.size()) {
         bool same = true;
         for (unsigned i = 0; i < items.size() && same; i++) same = list->GetString(i) == items[i];
-        if (same) return;
+        if (same) {
+            if (select != wxNOT_FOUND && select != list->GetSelection()) list->SetSelection(select);
+            return;
+        }
     }
-    int selection = list->GetSelection();
+    int selection = select != wxNOT_FOUND ? select : list->GetSelection();
     wxArrayString array;
     array.reserve(items.size());
     for (const auto& item : items) array.push_back(item);
     list->Set(array);
     if (items.empty()) return;
-    list->SetSelection(selection != wxNOT_FOUND && selection < static_cast<int>(items.size()) ? selection : 0);
+    list->SetSelection(selection != wxNOT_FOUND && selection < count ? selection : 0);
 }
 
 namespace {
+
+void SelectAndNotify(wxListBox* list, int i) {
+    list->SetSelection(i);
+    // SetSelection is silent; the dialogs follow the selection through this event.
+    wxCommandEvent changed(wxEVT_LISTBOX, list->GetId());
+    changed.SetEventObject(list);
+    changed.SetInt(i);
+    changed.SetString(list->GetString(i));
+    list->ProcessWindowEvent(changed);
+}
 
 // Sees every typed character before the focused control does, and takes the
 // printable ones meant for a list box.
@@ -179,7 +199,7 @@ public:
         for (int step = 0; step < count; step++) {
             int i = (start + step) % count;
             if (!list->GetString(i).Lower().StartsWith(prefix)) continue;
-            if (i != selected) Select(list, i);
+            if (i != selected) SelectAndNotify(list, i);
             break;
         }
         return Event_Processed;  // no match: stay put rather than let the list jump by first letter
@@ -188,22 +208,58 @@ public:
 private:
     static constexpr long kTimeoutMs = 1000;
 
-    static void Select(wxListBox* list, int i) {
-        list->SetSelection(i);
-        // SetSelection is silent; the dialogs follow the selection through this event.
-        wxCommandEvent changed(wxEVT_LISTBOX, list->GetId());
-        changed.SetEventObject(list);
-        changed.SetInt(i);
-        changed.SetString(list->GetString(i));
-        list->ProcessWindowEvent(changed);
-    }
-
     const wxListBox* m_list = nullptr;  // compared, never used: it may be gone
     wxLongLong m_last = 0;
     wxString m_typed;
 };
 
 }  // namespace
+
+#ifdef __WXOSX__
+namespace {
+
+class ListNavigationKeys : public wxEventFilter {
+public:
+    int FilterEvent(wxEvent& event) override {
+        if (event.GetEventType() != wxEVT_KEY_DOWN) return Event_Skip;
+        auto* list = wxDynamicCast(event.GetEventObject(), wxListBox);
+        if (!list || list->GetCount() == 0) return Event_Skip;
+        auto& key = static_cast<wxKeyEvent&>(event);
+        int last = static_cast<int>(list->GetCount()) - 1;
+        int selected = list->GetSelection();
+        // One row of the old page stays in view, as in a native list.
+        int page = std::max(1, list->GetCountPerPage() - 1);
+        int target;
+        if (key.GetModifiers() == wxMOD_NONE) {
+            switch (key.GetKeyCode()) {
+                case WXK_HOME: target = 0; break;
+                case WXK_END: target = last; break;
+                case WXK_PAGEUP: target = std::max(0, selected - page); break;
+                case WXK_PAGEDOWN: target = std::min(last, std::max(0, selected) + page); break;
+                default: return Event_Skip;
+            }
+        } else if (key.GetModifiers() == wxMOD_CONTROL) {  // Cmd
+            switch (key.GetKeyCode()) {
+                case WXK_UP: target = 0; break;
+                case WXK_DOWN: target = last; break;
+                default: return Event_Skip;
+            }
+        } else {
+            return Event_Skip;
+        }
+        list->EnsureVisible(target);
+        if (target != selected) SelectAndNotify(list, target);
+        return Event_Processed;
+    }
+};
+
+}  // namespace
+
+void InstallListNavigationKeys() {
+    // Never deleted, like the type-ahead filter.
+    wxEvtHandler::AddFilter(new ListNavigationKeys());
+}
+#endif
 
 void InstallListTypeAhead() {
     // Never deleted: a filter still in the chain at exit asserts when destroyed.

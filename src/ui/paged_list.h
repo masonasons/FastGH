@@ -26,6 +26,7 @@
 #include <future>
 #include <memory>
 #include <optional>
+#include <utility>
 
 template <typename T>
 class PagedList {
@@ -114,7 +115,7 @@ public:
                 m_hasMore = r.page.hasMore;
                 m_nextPage = pages + 1;
                 m_error = r.error;
-                RenderKeepingItem();
+                Render(true);
                 if (m_onLoaded) m_onLoaded(true);
                 if (m_less && m_hasMore) FetchNext();  // a sorted list holds every page
             });
@@ -197,7 +198,7 @@ private:
         }
         // A sorted list takes later pages in among the rows already there.
         if (m_less) {
-            RenderKeepingItem();
+            Render(true);
             return;
         }
         // Later pages are appended, so the reader's place and the list's scroll stay put.
@@ -222,16 +223,30 @@ private:
         }
     }
 
-    // Shows m_all (filtered) in one go; `keepPlace` keeps the selection index.
+    // What makes an item the same one after a refresh: its id (a stargazer has only a login).
+    template <typename U>
+    static auto KeyOf(const U& item, int) -> decltype(item.id) { return item.id; }
+    template <typename U>
+    static auto KeyOf(const U& item, long) -> decltype(item.login) { return item.login; }
+
+    // Shows m_all (filtered) in one go. With `keepPlace` the selection stays on the
+    // same item wherever it moved to (new activity arrives above it), or, when that
+    // item is gone, at the same place in the list.
     void Render(bool keepPlace) {
+        int sel = ::Selected(m_list);
+        std::optional<decltype(KeyOf(std::declval<const T&>(), 0))> keep;
+        if (keepPlace && sel >= 0 && sel < static_cast<int>(m_shown.size())) keep = KeyOf(m_shown[sel], 0);
         if (m_less) std::stable_sort(m_all.begin(), m_all.end(), m_less);
         m_shown.clear();
         std::vector<wxString> rows;
+        int select = wxNOT_FOUND;
         for (const auto& item : m_all) {
             if (m_filter && !m_filter(item)) continue;
+            if (keep && select == wxNOT_FOUND && KeyOf(item, 0) == *keep) select = static_cast<int>(rows.size());
             m_shown.push_back(item);
             rows.push_back(m_format(item));
         }
+        if (keep && select == wxNOT_FOUND && !rows.empty()) select = std::min(sel, static_cast<int>(rows.size()) - 1);
         m_statusRow = rows.empty();
         if (rows.empty()) {
             if (!m_error.empty()) rows.push_back("Failed to load " + m_noun + ": " + U8(m_error));
@@ -239,22 +254,7 @@ private:
             else rows.push_back("No " + m_noun);
         }
         if (!keepPlace) m_list->Clear();
-        SetListItems(m_list, rows);
-    }
-
-    // Render(true), with the selection following its item when the order moved it.
-    void RenderKeepingItem() {
-        std::optional<T> keep;
-        int sel = ::Selected(m_list);
-        if (m_less && sel >= 0 && sel < static_cast<int>(m_shown.size())) keep = m_shown[sel];
-        Render(true);
-        if (!keep) return;
-        for (size_t i = 0; i < m_shown.size(); i++) {
-            if (!m_less(m_shown[i], *keep) && !m_less(*keep, m_shown[i])) {
-                if (static_cast<int>(i) != sel) m_list->SetSelection(static_cast<int>(i));
-                return;
-            }
-        }
+        SetListItems(m_list, rows, select);
     }
 
     void MaybeLoadMore() {

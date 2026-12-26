@@ -93,7 +93,7 @@ void PromptAndPostComment(wxWindow* owner, AccountPtr account, const Repository&
              [owner, account, repo, number, posted,
               kept = *text](std::pair<std::optional<Comment>, std::string> r) {
                  if (r.first) {
-                     SetStatus("Comment added.");
+                     SayStatus("Comment added.");
                      posted(*r.first);
                      return;
                  }
@@ -188,9 +188,10 @@ void ClosePr(wxWindow* owner, AccountPtr account, const Repository& repo, const 
              },
              [owner, closed](std::pair<bool, std::string> r) {
                  SetStatus("Ready");
-                 if (r.first)
+                 if (r.first) {
+                     SayStatus("Pull request closed.");
                      closed();
-                 else
+                 } else
                      ShowError(owner, WithReason("Failed to close pull request.", r.second));
              });
 }
