@@ -83,7 +83,7 @@ void PromptAndPostComment(wxWindow* owner, AccountPtr account, const Repository&
              [owner, account, repo, number, posted,
               kept = *text](std::pair<std::optional<Comment>, std::string> r) {
                  if (r.first) {
-                     SetStatus("Comment added.");
+                     SayStatus("Comment added.");
                      posted(*r.first);
                      return;
                  }
@@ -106,9 +106,10 @@ void SetIssueState(wxWindow* owner, AccountPtr account, const Repository& repo, 
              },
              [owner, reopen, changed](std::pair<bool, std::string> r) {
                  SetStatus("Ready");
-                 if (r.first)
+                 if (r.first) {
+                     SayStatus(reopen ? "Issue reopened." : "Issue closed.");
                      changed();
-                 else
+                 } else
                      ShowError(owner, WithReason(reopen ? "Failed to reopen issue." : "Failed to close issue.",
                                                  r.second));
              });

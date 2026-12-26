@@ -163,7 +163,7 @@ void RunDownloads(wxWindow* parent, const wxString& title, std::vector<DownloadJ
             st->dialog = nullptr;
             wxWindow* owner = st->owner ? st->owner.get() : GetActiveOwner();
             if (st->cancelled) {
-                SetStatus(done.empty() ? wxString("Download cancelled")
+                SayStatus(done.empty() ? wxString("Download cancelled")
                                        : wxString::Format("Download cancelled after %zu file%s", done.size(),
                                                           Plural(done.size())));
             } else if (failed.empty()) {

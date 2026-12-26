@@ -141,10 +141,13 @@ private:
     void GoToRepo();
     void ViewUser();
     void UnfollowSelected();
-    void NotificationAction(const char* verb, std::function<bool(GitHubAccount&, const std::string&)> call);
+    void NotificationAction(const char* verb, const char* done, std::function<bool(GitHubAccount&, const std::string&)> call);
     void MarkAllRead();
     void RunRepoSync(bool manual);
     void RunRepoAction(int id);
+    void RunRepoAction(int id, const Repository& repo);
+    // The web page of whatever is selected in the current tab.
+    std::string SelectedUrl() const;
 
     wxStaticText* m_accountLabel = nullptr;
     wxNotebook* m_notebook = nullptr;
@@ -420,7 +423,7 @@ void MainFrame::BuildPages() {
     notifBar->AddSeparator();
     Action markRead{"Mark as &Read",
                     [this] {
-                        NotificationAction("mark notification as read",
+                        NotificationAction("mark notification as read", "Marked as read",
                                            [](GitHubAccount& a, const std::string& id) { return a.MarkThreadRead(id); });
                     },
                     false, [this] {
@@ -431,14 +434,14 @@ void MainFrame::BuildPages() {
     notifBar->Add(markRead);
     notifBar->Add({"Mark as &Done",
                    [this] {
-                       NotificationAction("mark notification as done",
+                       NotificationAction("mark notification as done", "Marked as done",
                                           [](GitHubAccount& a, const std::string& id) { return a.MarkThreadDone(id); });
                    },
                    false, hasNotif})
         .Shortcut(WXK_DELETE);
     notifBar->Add({"&Mute Thread",
                    [this] {
-                       NotificationAction("mute thread",
+                       NotificationAction("mute thread", "Thread muted",
                                           [](GitHubAccount& a, const std::string& id) { return a.MuteThread(id); });
                    },
                    false, hasNotif});
@@ -453,19 +456,6 @@ void MainFrame::BuildPages() {
     notifBar->AttachContextMenu(m_lists[kNotifications]);
     notifBar->AttachActivate(m_lists[kNotifications]);
 
-#ifdef __WXOSX__
-    // Cmd+C copies the selected repository's URL, as Ctrl+C does elsewhere (the
-    // Edit menu's Copy does nothing in a list).
-    for (int page : {kRepos, kStarred, kWatched}) {
-        m_lists[page]->Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) {
-            if (event.GetModifiers() == wxMOD_CONTROL && event.GetKeyCode() == 'C') {
-                RunRepoAction(ID_COPY_URL);
-                return;
-            }
-            event.Skip();
-        });
-    }
-#endif
     // Ctrl+Tab from inside a list lands in the new tab's list. Arrowing along the
     // tabs themselves leaves the focus on the tabs (#26); Ctrl+1..6 focus the list
     // in OnMenu.
@@ -494,13 +484,24 @@ void MainFrame::OnMenu(wxCommandEvent& event) {
         case wxID_PREFERENCES: ShowOptionsDialog(owner); break;
         case ID_HIDE: HideWindow(); break;
         case wxID_EXIT: Exit(); break;
-        case ID_REFRESH: RefreshAll(); break;
+        case ID_REFRESH:
+            platform::Announce("Refreshing");
+            RefreshAll();
+            break;
         case ID_REPO_SYNC: RunRepoSync(true); break;
         case ID_MARK_ALL_READ: MarkAllRead(); break;
         case ID_SEARCH: ShowSearchDialog(owner); break;
         case ID_GO_TO_REPO: GoToRepo(); break;
         case ID_VIEW_USER: ViewUser(); break;
         case ID_CHECK_UPDATES: CheckForUpdates(false); break;
+#ifdef __WXOSX__
+        // Cmd+C belongs to the Edit menu, whose Copy does nothing in a list: there it
+        // copies the selected item's URL, as Ctrl+C does elsewhere.
+        case wxID_COPY:
+            if (wxDynamicCast(wxWindow::FindFocus(), wxListBox) && GetActiveOwner() == this) RunRepoAction(ID_COPY_URL);
+            else event.Skip();
+            break;
+#endif
         case wxID_ABOUT:
             ShowInfo(owner, wxString::Format("%s %s\nA fast, accessible GitHub client.", APP_NAME, APP_VERSION),
                      "About FastGH");
@@ -512,17 +513,39 @@ void MainFrame::OnMenu(wxCommandEvent& event) {
 }
 
 void MainFrame::RunRepoAction(int id) {
-    const Repository* selected = SelectedRepo();
-    if (!selected) {
-        SetStatus("Select a repository in Your Repositories, Starred or Watched first.");
+    // Every tab's items have a web page, not only the repositories.
+    if (id == ID_OPEN_URL || id == ID_COPY_URL) {
+        std::string url = SelectedUrl();
+        if (url.empty()) SayStatus("Nothing is selected.");
+        else if (id == ID_OPEN_URL) OpenUrl(url);
+        else CopyToClipboard(U8(url));
         return;
     }
-    Repository repo = *selected;
+    if (const Repository* selected = SelectedRepo()) {
+        RunRepoAction(id, Repository(*selected));
+        return;
+    }
+    // Activity and notifications are about a repository: act on that one.
+    std::string owner, name;
+    if (CurrentPage() == kFeed) {
+        if (auto* e = SelectedEvent()) {
+            auto parts = Split(e->repo.name, '/');
+            if (parts.size() == 2) owner = parts[0], name = parts[1];
+        }
+    } else if (CurrentPage() == kNotifications) {
+        if (auto* n = SelectedNotification()) owner = n->repositoryOwner, name = n->repositoryName;
+    }
+    if (owner.empty() || name.empty()) {
+        SayStatus("Select a repository first.");
+        return;
+    }
+    WithRepo(owner, name, [this, id](const Repository& repo) { RunRepoAction(id, repo); });
+}
+
+void MainFrame::RunRepoAction(int id, const Repository& repo) {
     wxWindow* owner = GetActiveOwner();
     switch (id) {
         case ID_VIEW_REPO: ShowRepoDialog(owner, repo); break;
-        case ID_OPEN_URL: OpenUrl(repo.htmlUrl); break;
-        case ID_COPY_URL: CopyToClipboard(U8(repo.htmlUrl)); break;
         case ID_COPY_CLONE: CopyToClipboard(U8("https://github.com/" + repo.fullName + ".git")); break;
         case ID_FILES: ShowFilesDialog(owner, repo); break;
         case ID_ISSUES: ShowIssuesDialog(owner, repo); break;
@@ -851,6 +874,23 @@ const Repository* MainFrame::SelectedRepo() const {
     return m_repoPages[page]->Selected();
 }
 
+std::string MainFrame::SelectedUrl() const {
+    switch (CurrentPage()) {
+        case kFeed:
+            if (auto* e = SelectedEvent()) return e->GetWebUrl();
+            break;
+        case kFollowing:
+            if (auto* u = SelectedUser()) return u->htmlUrl;
+            break;
+        case kNotifications:
+            if (auto* n = SelectedNotification()) return n->GetWebUrl();
+            break;
+        default:
+            if (auto* r = SelectedRepo()) return r->htmlUrl;
+    }
+    return std::string();
+}
+
 const Event* MainFrame::SelectedEvent() const { return m_feedPages->Selected(); }
 const UserProfile* MainFrame::SelectedUser() const { return m_followingPages->Selected(); }
 const Notification* MainFrame::SelectedNotification() const { return m_notifPages->Selected(); }
@@ -1023,17 +1063,19 @@ void MainFrame::UnfollowSelected() {
              });
 }
 
-void MainFrame::NotificationAction(const char* verb,
+void MainFrame::NotificationAction(const char* verb, const char* done,
                                    std::function<bool(GitHubAccount&, const std::string&)> call) {
     const Notification* n = SelectedNotification();
     auto account = app::Current();
     if (!n || !account) return;
     std::string id = n->id;
-    std::string what = verb;
+    std::string what = verb, said = done;
     RunAsync(this, [account, id, call] { return call(*account, id); },
-             [this, what](bool ok) {
-                 if (ok) LoadNotifications();
-                 else ShowError(this, U8("Failed to " + what + "."));
+             [this, what, said](bool ok) {
+                 if (ok) {
+                     SayStatus(U8(said));
+                     LoadNotifications();
+                 } else ShowError(this, U8("Failed to " + what + "."));
              });
 }
 
@@ -1049,8 +1091,12 @@ void MainFrame::MarkAllRead() {
     if (!AskYesNo(this, wxString::Format("Mark all %d notifications as read?", unread))) return;
     RunAsync(this, [account] { return account->MarkNotificationsRead(); },
              [this](bool ok) {
-                 if (ok) LoadNotifications();
-                 else ShowError(this, "Failed to mark notifications as read.");
+                 if (ok) {
+                     SayStatus("All notifications marked as read");
+                     LoadNotifications();
+                 } else {
+                     ShowError(this, "Failed to mark notifications as read.");
+                 }
              });
 }
 
