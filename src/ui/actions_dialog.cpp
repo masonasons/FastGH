@@ -416,8 +416,9 @@ public:
     JobLogsDialog(wxWindow* parent, const Repository& repo, const WorkflowJob& job)
         : BaseDialog(parent, "Logs - " + U8(job.name), wxSize(1000, 700)), m_repo(repo), m_job(job) {
         std::string status = job.conclusion.empty() ? ReplaceAll(job.status, "_", " ") : job.conclusion;
-        m_sizer->Add(new wxStaticText(m_panel, wxID_ANY, "Job: " + U8(job.name) + " (" + U8(status) + ")"), 0,
-                     wxALL, 5);
+        m_sizer->Add(new wxStaticText(m_panel, wxID_ANY,
+                                      PlainLabel("Job: " + U8(job.name) + " (" + U8(status) + ")")),
+                     0, wxALL, 5);
 
         m_text = new wxTextCtrl(m_panel, wxID_ANY, "", wxDefaultPosition, wxDefaultSize,
                                 wxTE_MULTILINE | wxTE_READONLY | wxTE_RICH2 | wxHSCROLL);

@@ -3,6 +3,7 @@
 // Helpers shared by FastGH's windows and dialogs.
 
 #include <wx/wx.h>
+#include <wx/bookctrl.h>
 #include <wx/weakref.h>
 
 #include <functional>
@@ -82,6 +83,13 @@ bool CopyToClipboard(const wxString& text, bool announce = true);
 // Shows the item in Finder / Explorer.
 void RevealInFileManager(const wxString& path);
 
+// --- Text on screen ---
+// For static text that shows a name from GitHub: an "&" in it stays an "&" rather
+// than marking an access key ("Build & Test" showed, and was read, as "Build  Test").
+inline wxString PlainLabel(const wxString& text) { return wxControl::EscapeMnemonics(text); }
+// The font for code, patches and logs.
+wxFont CodeFont();
+
 // --- Keys ---
 inline bool IsEnterKey(const wxKeyEvent& e) {
     return e.GetKeyCode() == WXK_RETURN || e.GetKeyCode() == WXK_NUMPAD_ENTER;
@@ -101,6 +109,13 @@ inline int Selected(const wxListBox* list) {
 // with it. Native list boxes only match a first letter, and wxWidgets has no style
 // for more. Call once at startup.
 void InstallListTypeAhead();
+
+#ifdef __WXOSX__
+// Ctrl+Tab and Ctrl+Shift+Tab switch `book`'s pages from anywhere in its window, as
+// they do on Windows and Linux; on macOS wxWidgets has no key for it, and the
+// tabs themselves can't be reached with Tab. `then` runs after each switch.
+void BindTabSwitchKeys(wxBookCtrlBase* book, std::function<void()> then);
+#endif
 
 // --- Actions: a few buttons, the rest under "More" ---
 //

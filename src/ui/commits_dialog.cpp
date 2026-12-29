@@ -49,7 +49,7 @@ public:
         AddLabeled("&Files changed:", m_files, 1);
         m_patch = new wxTextCtrl(p, wxID_ANY, "", wxDefaultPosition, wxSize(-1, 160),
                                  wxTE_MULTILINE | wxTE_READONLY | wxTE_RICH2 | wxTE_DONTWRAP);
-        m_patch->SetFont(wxFont(wxFontInfo(11).Family(wxFONTFAMILY_TELETYPE)));
+        m_patch->SetFont(CodeFont());
         AddLabeled("&Patch:", m_patch, 1);
 
         auto hasFile = [this] { return SelectedFile() != nullptr; };

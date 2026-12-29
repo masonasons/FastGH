@@ -93,10 +93,10 @@ public:
         wxPanel* p = Panel();
         std::string about = "Path: " + item.path + "    Size: " + item.GetSizeStr();
         if (!ref.empty()) about += "    Branch: " + ref;
-        Sizer()->Add(new wxStaticText(p, wxID_ANY, U8(about)), 0, wxALL, 5);
+        Sizer()->Add(new wxStaticText(p, wxID_ANY, PlainLabel(U8(about))), 0, wxALL, 5);
         m_text = new wxTextCtrl(p, wxID_ANY, "Loading...", wxDefaultPosition, wxDefaultSize,
                                 wxTE_MULTILINE | wxTE_READONLY | wxTE_RICH2 | wxTE_DONTWRAP | wxHSCROLL);
-        m_text->SetFont(wxFont(wxFontInfo(11).Family(wxFONTFAMILY_TELETYPE)));
+        m_text->SetFont(CodeFont());
         AddLabeled("&Contents:", m_text, 1);
 
         auto hasUrl = [this] { return !m_item.htmlUrl.empty(); };

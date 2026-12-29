@@ -308,9 +308,16 @@ wxListBox* MainFrame::AddPage(const wxString& title) {
 void MainFrame::BuildPages() {
     auto* panel = new wxPanel(this);
     auto* sizer = new wxBoxSizer(wxVERTICAL);
+#ifdef __WXOSX__
+    // Made before the label: wxWidgets names a control after the text made just before
+    // it, and VoiceOver called the tabs "Logged in as: ...".
+    m_notebook = new wxNotebook(panel, wxID_ANY);
+#endif
     m_accountLabel = new wxStaticText(panel, wxID_ANY, "");
     sizer->Add(m_accountLabel, 0, wxALL, 5);
+#ifndef __WXOSX__
     m_notebook = new wxNotebook(panel, wxID_ANY);
+#endif
     const char* titles[kPageCount] = {"Activity Feed", "Your Repositories", "Starred", "Watched", "Following",
                                       "Notifications"};
     for (int i = 0; i < kPageCount; i++) {
@@ -477,6 +484,16 @@ void MainFrame::BuildPages() {
             if (wxWindow::FindFocus() != m_notebook) FocusCurrentList();
         });
     });
+#ifdef __WXOSX__
+    BindTabSwitchKeys(m_notebook, [this] { FocusCurrentList(); });
+    // The list is all there is to focus here: Tab moved on to its scroll bar, which
+    // has no name, and the arrow keys stopped working.
+    Bind(wxEVT_CHAR_HOOK, [](wxKeyEvent& event) {
+        bool plain = (event.GetModifiers() & ~wxMOD_SHIFT) == wxMOD_NONE;
+        if (event.GetKeyCode() == WXK_TAB && plain && wxDynamicCast(wxWindow::FindFocus(), wxListBox)) return;
+        event.Skip();
+    });
+#endif
 }
 
 // --- Menus and closing ---
@@ -628,7 +645,7 @@ void MainFrame::UpdateAccountLabel() {
         return;
     }
     std::string name = account->DisplayName();
-    m_accountLabel->SetLabel(name.empty() ? wxString("Signed in") : "Logged in as: " + U8(name));
+    m_accountLabel->SetLabel(name.empty() ? wxString("Signed in") : "Logged in as: " + PlainLabel(U8(name)));
 }
 
 void MainFrame::AccountChanged() {

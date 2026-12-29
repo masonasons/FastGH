@@ -46,6 +46,13 @@ void Announce(const std::string& text);
 // where the Linux desktop shows one (KDE, Ubuntu's dock); 0 clears it.
 void SetBadgeCount(int count);
 
+#ifdef __WXOSX__
+// Calls `onSwitch` with true for Ctrl+Tab and false for Ctrl+Shift+Tab pressed in
+// `window`'s top level window, until `window` is destroyed. Those keys never get to
+// wxWidgets: unless a text has the focus, the window moves the focus with them itself.
+void WatchTabSwitchKeys(wxWindow* window, std::function<void(bool forward)> onSwitch);
+#endif
+
 #ifdef __WXGTK__
 // Linux and the BSDs (platform_gtk.cpp).
 

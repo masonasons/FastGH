@@ -199,6 +199,26 @@ void Announce(const std::string& text) {
           NSAccessibilityPriorityKey: @(NSAccessibilityPriorityHigh)});
 }
 
+void WatchTabSwitchKeys(wxWindow* window, std::function<void(bool)> onSwitch) {
+    __weak NSWindow* owner = wxGetTopLevelParent(window)->MacGetTopLevelWindowRef();
+    id monitor = [NSEvent
+        addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+                                     handler:^NSEvent*(NSEvent* event) {
+                                         NSEventModifierFlags mods =
+                                             event.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagOption |
+                                                                    NSEventModifierFlagCommand);
+                                         if (event.keyCode != kVK_Tab || mods != NSEventModifierFlagControl ||
+                                             !owner || event.window != owner)
+                                             return event;
+                                         onSwitch(!(event.modifierFlags & NSEventModifierFlagShift));
+                                         return nil;
+                                     }];
+    window->Bind(wxEVT_DESTROY, [window, monitor](wxWindowDestroyEvent& event) {
+        event.Skip();
+        if (event.GetEventObject() == window) [NSEvent removeMonitor:monitor];
+    });
+}
+
 void SetBadgeCount(int count) {
     NSApp.dockTile.badgeLabel = count > 0 ? [NSString stringWithFormat:@"%d", count] : nil;
 }
