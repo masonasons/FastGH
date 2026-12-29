@@ -159,6 +159,7 @@ private:
                      m_create->Enable();
                      if (!r.first) {
                          ShowError(this, WithReason("Failed to create issue.", r.second));
+                         m_create->SetFocus();  // disabled while it ran, which took the focus away
                          return;
                      }
                      ShowInfo(this, wxString::Format("Issue #%d created successfully!", r.first->number),

@@ -10,6 +10,7 @@
 #include "core/app.h"
 #include "core/feed_filter.h"
 #include "core/util.h"
+#include "platform/platform.h"
 #include "ui/hotkey.h"
 #include "ui/main_frame.h"
 #include "ui/ui_common.h"
@@ -121,6 +122,13 @@ wxStaticText* AddLabel(wxWindow* page, wxSizer* sizer, const wxString& label) {
     auto* text = new wxStaticText(page, wxID_ANY, label);
     sizer->Add(text, 0, wxLEFT | wxRIGHT | wxTOP, 10);
     return text;
+}
+
+// A sentence or two of help, on as many lines as it needs in the Options dialog's width.
+void AddHelp(wxWindow* page, wxSizer* sizer, const wxString& help, int flags) {
+    auto* text = new wxStaticText(page, wxID_ANY, help);
+    text->Wrap(page->FromDIP(630));
+    sizer->Add(text, 0, flags, 10);
 }
 
 void AddControl(wxSizer* sizer, wxWindow* control, int proportion = 0) {
@@ -355,6 +363,13 @@ private:
 
 // --- The Options dialog ---
 
+// The saved hotkey as this system names its keys: on a Mac the default, saved as
+// "control+alt+g", is Command+Option+G. What can't be read is shown as it is.
+wxString HotkeyText(const std::string& saved) {
+    auto hotkey = ParseHotkey(saved);
+    return U8(hotkey ? FormatHotkey(*hotkey) : saved);
+}
+
 const char* const kDarkModeValues[] = {"off", "auto", "on"};
 
 class OptionsDialog : public BaseDialog {
@@ -383,6 +398,30 @@ public:
             if (Save()) EndModal(wxID_OK);
         });
         apply->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Save(); });
+
+#ifdef __WXOSX__
+        BindTabSwitchKeys(m_book, [this] {
+            // The control that gets the focus doesn't say which page it is on.
+            platform::Announce(ToU8(m_book->GetPageText(m_book->GetSelection())));
+        });
+        // Showing a page can leave the focus on a panel or on the tabs, which have no
+        // name and take no keys (always on Feed Filter, whose controls are one panel
+        // further in): put it on the page's first control.
+        m_book->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, [this](wxBookCtrlEvent& event) {
+            event.Skip();
+            CallAfter([this] {
+                wxWindow* focus = wxWindow::FindFocus();
+                if (focus && focus != m_book && !wxDynamicCast(focus, wxPanel)) return;
+                wxWindow* page = m_book->GetCurrentPage();
+                if (page == m_filterEditor->GetParent()) page = m_filterEditor;
+                for (wxWindow* child : page->GetChildren()) {
+                    if (!child->CanAcceptFocus()) continue;
+                    child->SetFocus();
+                    break;
+                }
+            });
+        });
+#endif
 
         LoadFilters();
         Finish();
@@ -419,7 +458,7 @@ private:
 
         wxStaticText* hotkeyLabel = AddLabel(page, s, "Show/&hide window hotkey:");
         auto* row = new wxBoxSizer(wxHORIZONTAL);
-        m_hotkey = new HotkeyCtrl(page, U8(P().GetString("global_hotkey")));
+        m_hotkey = new HotkeyCtrl(page, HotkeyText(P().GetString("global_hotkey")));
         LabelControl(hotkeyLabel, m_hotkey);
         row->Add(m_hotkey, 1, wxRIGHT | wxALIGN_CENTER_VERTICAL, 5);
         auto* clear = new wxButton(page, wxID_ANY, "C&lear");
@@ -436,7 +475,7 @@ private:
         wxString hint = "In the field, press the keys to use, such as Control+Alt+G. "
                         "Clear leaves it empty, which turns the hotkey off.";
 #endif
-        s->Add(new wxStaticText(page, wxID_ANY, hint), 0, wxLEFT | wxRIGHT | wxTOP, 10);
+        AddHelp(page, s, hint, wxLEFT | wxRIGHT | wxTOP);
 
         m_checkUpdates = AddCheck(page, s, "Check for &updates on startup", P().GetBool("check_for_updates", true));
     }
@@ -485,10 +524,10 @@ private:
     void BuildFeedFilter() {
         wxBoxSizer* s;
         wxPanel* page = NewPage("Feed Filter", s);
-        s->Add(new wxStaticText(page, wxID_ANY,
-                                "Choose which event types and actions appear in your activity feed. "
-                                "These settings belong to the current account."),
-               0, wxEXPAND | wxALL, 10);
+        AddHelp(page, s,
+                "Choose which event types and actions appear in your activity feed. "
+                "These settings belong to the current account.",
+                wxEXPAND | wxALL);
         m_filterEditor = new FilterEditor(page);
         s->Add(m_filterEditor, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 10);
         if (!m_account) page->Enable(false);
@@ -497,9 +536,8 @@ private:
     void BuildMutedRepos() {
         wxBoxSizer* s;
         wxPanel* page = NewPage("Muted Repositories", s);
-        s->Add(new wxStaticText(page, wxID_ANY,
-                                "Events from muted repositories are always hidden, regardless of event type."),
-               0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
+        AddHelp(page, s, "Events from muted repositories are always hidden, regardless of event type.",
+                wxEXPAND | wxLEFT | wxRIGHT | wxTOP);
 
         AddLabel(page, s, "&Muted repositories:");
         m_mutedList = new wxListBox(page, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, nullptr, wxLB_SINGLE);
@@ -533,10 +571,10 @@ private:
     void BuildUserFilters() {
         wxBoxSizer* s;
         wxPanel* page = NewPage("User Filters", s);
-        s->Add(new wxStaticText(page, wxID_ANY,
-                                "Per-user rules override the event type filter for that user. "
-                                "Muted users are hidden entirely regardless of event type."),
-               0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
+        AddHelp(page, s,
+                "Per-user rules override the event type filter for that user. "
+                "Muted users are hidden entirely regardless of event type.",
+                wxEXPAND | wxLEFT | wxRIGHT | wxTOP);
         AddLabel(page, s, "&User filters:");
         m_userList = new wxListBox(page, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, nullptr, wxLB_SINGLE);
         AddControl(s, m_userList, 1);
@@ -689,13 +727,19 @@ private:
         // Check the hotkey before saving anything, as a typo should not half-apply the dialog.
         std::string oldHotkey = P().GetString("global_hotkey");
         std::string hotkey = ToLower(Trim(ToU8(m_hotkey->GetValue())));
+        if (U8(hotkey) == HotkeyText(oldHotkey)) hotkey = oldHotkey;  // untouched, only shown differently
         if (!hotkey.empty()) {
             if (!ParseHotkey(hotkey)) {
                 m_book->SetSelection(0);
                 ShowError(this,
                           "\"" + U8(hotkey) + "\" isn't a hotkey FastGH can use.\n\n"
+#ifdef __WXOSX__
+                          "Press the keys in the field: Command or Option with a letter, "
+                          "digit, function key or the like (for example Command+Option+G).",
+#else
                           "Press the keys in the field: Control, Alt or the Windows key with a letter, "
                           "digit, function key or the like (for example Control+Alt+G).",
+#endif
                           "Invalid Hotkey");
                 m_hotkey->SetFocus();
                 return false;

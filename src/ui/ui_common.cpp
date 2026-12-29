@@ -69,7 +69,9 @@ std::optional<wxString> AskText(wxWindow* parent, const wxString& prompt, const 
 
 std::optional<wxString> AskMultilineText(wxWindow* parent, const wxString& prompt, const wxString& title,
                                          const wxString& initial) {
-    wxTextEntryDialog dlg(parent, prompt, title, initial, wxTextEntryDialogStyle | wxTE_MULTILINE);
+    // This dialog shows its prompt as is, without access keys: "&Comment:" kept its "&".
+    wxTextEntryDialog dlg(parent, wxStripMenuCodes(prompt), title, initial,
+                          wxTextEntryDialogStyle | wxTE_MULTILINE);
     dlg.SetSize(wxSize(560, 380));
     dlg.CentreOnParent();
     if (dlg.ShowModal() != wxID_OK) return std::nullopt;
@@ -119,6 +121,17 @@ void RevealInFileManager(const wxString& path) {
 #endif
     wxLaunchDefaultApplication(wxFileName(path).GetPath());
 #endif
+}
+
+// --- Text on screen ---
+
+wxFont CodeFont() {
+    int size = 11;
+#ifdef __WXOSX__
+    // Points are smaller on a Mac, where 11 is under the text around it (13).
+    size = wxNORMAL_FONT->GetPointSize();
+#endif
+    return wxFont(wxFontInfo(size).Family(wxFONTFAMILY_TELETYPE));
 }
 
 // --- Lists ---
@@ -210,6 +223,15 @@ void InstallListTypeAhead() {
     wxEvtHandler::AddFilter(new ListTypeAhead());
 }
 
+#ifdef __WXOSX__
+void BindTabSwitchKeys(wxBookCtrlBase* book, std::function<void()> then) {
+    platform::WatchTabSwitchKeys(book, [book, then](bool forward) {
+        book->AdvanceSelection(forward);
+        book->CallAfter(then);
+    });
+}
+#endif
+
 // --- ActionBar ---
 
 namespace {
@@ -252,6 +274,24 @@ struct ActionBar::Impl {
 
     wxString Label(const Entry& e) const { return e.action.dynamicLabel ? e.action.dynamicLabel() : e.action.label; }
     bool Enabled(const Entry& e) const { return !e.action.enabled || e.action.enabled(); }
+
+#ifdef __WXOSX__
+    // A button that is disabled while its action runs (Follow, Refresh) loses the
+    // focus to the window, where VoiceOver and the keyboard are nowhere: give it back
+    // when the button is enabled again, unless the focus has gone somewhere since.
+    wxButton* lostFocus = nullptr;
+    void KeepFocus(wxButton* button, bool enable) {
+        if (!enable) {
+            if (button->HasFocus()) lostFocus = button;
+            return;
+        }
+        if (lostFocus != button) return;
+        lostFocus = nullptr;
+        button->Enable();
+        wxWindow* focus = wxWindow::FindFocus();
+        if (!focus || focus == parent || focus->IsTopLevel()) button->SetFocus();
+    }
+#endif
 
     // Runs after the current event, so a modal dialog never opens from inside a
     // key or menu handler (which crashes Cocoa).
@@ -373,7 +413,11 @@ wxSizer* ActionBar::CreateButtons(bool withClose) {
         e.button->Bind(wxEVT_BUTTON, [this, index](wxCommandEvent&) { m->Run(index); });
         e.button->Bind(wxEVT_UPDATE_UI, [this, index](wxUpdateUIEvent& ev) {
             const auto& entry = m->entries[index];
-            ev.Enable(m->Enabled(entry));
+            bool enabled = m->Enabled(entry);
+#ifdef __WXOSX__
+            m->KeepFocus(entry.button, enabled);
+#endif
+            ev.Enable(enabled);
             if (entry.action.dynamicLabel) ev.SetText(entry.action.dynamicLabel());
         });
     }
@@ -419,7 +463,11 @@ void ActionBar::AttachActivate(wxListBox* list) {
 void ActionBar::Update() {
     for (auto& e : m->entries) {
         if (!e.button) continue;
-        e.button->Enable(m->Enabled(e));
+        bool enabled = m->Enabled(e);
+#ifdef __WXOSX__
+        m->KeepFocus(e.button, enabled);
+#endif
+        e.button->Enable(enabled);
         if (e.action.dynamicLabel) {
             wxString label = e.action.dynamicLabel();
             if (e.button->GetLabel() != label) e.button->SetLabel(label);
@@ -444,6 +492,17 @@ BaseDialog::BaseDialog(wxWindow* parent, const wxString& title, const wxSize& si
     m_panel = new wxPanel(this);
     m_sizer = new wxBoxSizer(wxVERTICAL);
     SetEscapeId(wxID_CANCEL);
+#ifdef __WXOSX__
+    // Enter in a read-only text makes AppKit take the focus away from it and give it
+    // to the window, where VoiceOver and the arrow keys are lost. It has nothing to do
+    // there (a default button gets Enter before this).
+    Bind(wxEVT_CHAR_HOOK, [](wxKeyEvent& event) {
+        auto* text = wxDynamicCast(wxWindow::FindFocus(), wxTextCtrl);
+        bool plain = (event.GetModifiers() & ~wxMOD_SHIFT) == wxMOD_NONE;
+        if (IsEnterKey(event) && plain && text && text->IsMultiLine() && !text->IsEditable()) return;
+        event.Skip();
+    });
+#endif
 }
 
 void LabelControl(wxStaticText* label, wxWindow* control) {

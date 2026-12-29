@@ -109,7 +109,9 @@ class MergeDialog : public BaseDialog {
 public:
     explicit MergeDialog(wxWindow* parent, const PullRequest& pr)
         : BaseDialog(parent, wxString::Format("Merge PR #%d", pr.number), wxSize(500, 380)) {
-        m_sizer->Add(new wxStaticText(m_panel, wxID_ANY, "Merging: " + U8(pr.title)), 0, wxALL, 10);
+        auto* merging = new wxStaticText(m_panel, wxID_ANY, PlainLabel("Merging: " + U8(pr.title)));
+        merging->Wrap(FromDIP(470));  // a long title ran off the edge
+        m_sizer->Add(merging, 0, wxALL, 10);
         m_sizer->Add(new wxStaticText(m_panel, wxID_ANY, U8(pr.headRef + " -> " + pr.baseRef)), 0,
                      wxLEFT | wxBOTTOM, 10);
         const wxString methods[] = {"Create a merge commit", "Squash and merge", "Rebase and merge"};
